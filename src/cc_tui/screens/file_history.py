@@ -9,7 +9,7 @@ from textual.widgets import DataTable, Input, Static
 from cc_tui.models import decode_path_hint, encode_path
 from cc_tui.screens.confirm import ConfirmScreen
 from cc_tui.services.claude_data import get_file_history, get_project_paths, get_session_to_project_map
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
 from cc_tui.services.cleaner import trash_file_history, trash_file_histories
 from cc_tui.widgets.action_bar import ActionBar
 
@@ -88,6 +88,7 @@ class FileHistoryPane(Container):
                 )
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         self._entries: dict = {}
         table = self.query_one("#fh-table", DataTable)
         table.cursor_type = "row"

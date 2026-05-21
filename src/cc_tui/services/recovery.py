@@ -105,7 +105,7 @@ def list_recovery_items() -> list[RecoveryInfo]:
             if not meta_path.exists():
                 continue
             try:
-                data = json.loads(meta_path.read_text())
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
                 original_path = Path(data["original_path"])
                 result.append(
                     RecoveryInfo(
@@ -130,7 +130,7 @@ def restore_recovery_item(item_id: str, overwrite: bool = False) -> tuple[bool, 
     """Restore a recovery snapshot to its original path."""
     try:
         item_root = _recovery_root(item_id)
-        data = json.loads((item_root / "metadata.json").read_text())
+        data = json.loads((item_root / "metadata.json").read_text(encoding="utf-8"))
         original = _validate_original_path(Path(data["original_path"]))
         snapshot = Path(data["snapshot_path"])
         if not snapshot.exists():

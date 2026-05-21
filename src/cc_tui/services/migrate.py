@@ -183,7 +183,7 @@ def _update_paths(
     # Update JSONL files - parse each line as JSON to avoid partial matches
     for jsonl in target_dir.glob("*.jsonl"):
         try:
-            lines = jsonl.read_text().splitlines()
+            lines = jsonl.read_text(encoding="utf-8").splitlines()
             updated = []
             modified = False
             for line in lines:
@@ -201,7 +201,7 @@ def _update_paths(
                 except json.JSONDecodeError:
                     updated.append(line)
             if modified:
-                jsonl.write_text("\n".join(updated) + "\n")
+                jsonl.write_text("\n".join(updated) + "\n", encoding="utf-8")
         except OSError:
             pass
 
@@ -209,9 +209,9 @@ def _update_paths(
     idx = target_dir / "sessions-index.json"
     if idx.exists():
         try:
-            data = json.loads(idx.read_text())
+            data = json.loads(idx.read_text(encoding="utf-8"))
             _replace_in_obj(data, source_path, target_path, restrict_keys=False)
             _replace_in_obj(data, source_encoded, target_encoded, restrict_keys=False)
-            idx.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+            idx.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         except (OSError, json.JSONDecodeError):
             pass

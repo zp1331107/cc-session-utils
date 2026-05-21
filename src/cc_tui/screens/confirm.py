@@ -6,7 +6,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
 
 
 class ConfirmScreen(ModalScreen[bool]):
@@ -55,6 +55,7 @@ class ConfirmScreen(ModalScreen[bool]):
             yield Static("", id="confirm-actions")
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         self._render_bar()
 
     def _render_bar(self) -> None:

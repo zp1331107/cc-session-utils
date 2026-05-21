@@ -7,7 +7,8 @@ from textual.binding import Binding
 from textual.containers import Container, VerticalScroll
 from textual.widgets import DataTable, Static, TabPane, TabbedContent
 
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
+from rich.markup import escape
 from cc_tui.services.claude_data import get_period_usage, get_stats, get_usage_data
 from cc_tui.utils import format_bytes
 
@@ -98,6 +99,7 @@ class DashboardPane(Container):
             yield Static("", id="dash-overview", classes="dash-table")
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         for wid in self.CONTENT_IDS:
             self.query_one(f"#{wid}").display = False
         for key in ("daily", "weekly", "monthly"):
@@ -166,7 +168,10 @@ class DashboardPane(Container):
                 f"Out:{_fmt_tokens(mt['outputTokens']):>6s}  "
                 f"Cache:{_fmt_tokens(mt['cacheReadInputTokens']):>7s}"
             )
-        self.query_one("#dash-model-table", Static).update("\n".join(model_lines))
+        try:
+            self.query_one("#dash-model-table", Static).update("\n".join(model_lines))
+        except Exception:
+            pass
         self.query_one("#dash-div-2", Static).update("─" * 70)
 
         self._render_period_section()

@@ -18,7 +18,7 @@ def main():
         "--lang",
         type=str,
         default=None,
-        choices=["en", "ko"],
+        choices=["en", "ko", "zh"],
         help="UI language (default: en, or set CC_TUI_LANG env var)",
     )
     args = parser.parse_args()

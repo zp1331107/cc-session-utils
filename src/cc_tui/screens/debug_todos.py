@@ -9,7 +9,7 @@ from textual.widgets import DataTable, Input, Static
 from cc_tui.models import DEBUG_DIR, TODOS_DIR
 from cc_tui.screens.confirm import ConfirmScreen
 from cc_tui.services.claude_data import get_debug_files, get_todos, get_session_to_project_map
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
 from cc_tui.services.cleaner import (
     count_empty_files,
     prune_empty_debug_files,
@@ -101,6 +101,7 @@ class DebugTodosPane(Container):
                 )
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         self._debug_entries: dict = {}
         self._todo_entries: dict = {}
         self._session_to_project: dict = {}

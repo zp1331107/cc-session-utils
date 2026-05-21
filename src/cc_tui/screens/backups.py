@@ -6,7 +6,7 @@ from textual.app import ComposeResult
 from textual.containers import Container, Vertical
 from textual.widgets import DataTable, Input, Static
 
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
 from cc_tui.screens.confirm import ConfirmScreen
 from cc_tui.services.backup import (
     create_config_backup,
@@ -113,6 +113,7 @@ class BackupsPane(Container):
             yield DataTable(id="recovery-table")
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         self._backups: dict[str, object] = {}
         self._selected: set[str] = set()
         self._row_display: dict[str, str] = {}

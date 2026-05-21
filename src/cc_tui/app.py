@@ -4,9 +4,11 @@ from pathlib import Path
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widgets import Footer, Header, TabbedContent, TabPane
+from textual.widgets import Header, TabbedContent, TabPane
 
-from cc_tui.i18n import t
+from cc_tui.widgets.footer import TranslatedFooter
+
+from cc_tui.i18n import t, translate_bindings
 from cc_tui.screens.backups import BackupsPane
 from cc_tui.screens.dashboard import DashboardPane
 from cc_tui.screens.debug_todos import DebugTodosPane
@@ -82,7 +84,7 @@ class CCTuiApp(App):
                 yield MigratePane()
             with TabPane(t("tab.backups"), id="tab-backups"):
                 yield BackupsPane()
-        yield Footer()
+        yield TranslatedFooter()
 
     def action_tab(self, tab_id: str) -> None:
         """Switch to a specific tab by ID."""
@@ -103,6 +105,9 @@ class CCTuiApp(App):
             self.query_one("DashboardPane").action_period_prev()
             return
         self.screen.focus_previous()
+
+    def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
 
     def action_refresh(self) -> None:
         """Refresh all panes that have refresh_data."""

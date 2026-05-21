@@ -12,8 +12,10 @@ from textual.widgets import DataTable, DirectoryTree, Static, Tree
 
 from cc_tui.models import PROJECTS_DIR, encode_path
 from cc_tui.screens.confirm import ConfirmScreen
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
+from rich.errors import MarkupError
 from rich.markup import escape
+from rich.text import Text
 from cc_tui.services.claude_data import get_session_messages
 from cc_tui.services.migrate import get_available_projects, migrate_sessions
 from cc_tui.widgets.action_bar import ActionBar
@@ -125,6 +127,7 @@ class MigratePane(Container):
         yield Static("", id="migrate-result")
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         self.query_one("#source-tree", Tree).show_root = False
         st = self.query_one("#session-table", DataTable)
         st.cursor_type = "row"
@@ -192,7 +195,7 @@ class MigratePane(Container):
                 encoded, hint, sessions = children["__leaf__"]
                 name = PurePosixPath(hint).name or hint
                 session_str = f"  [dim]{sessions} sessions[/]" if sessions > 0 else "  [dim]empty[/]"
-                label = f"\U0001f4c2 {name}{session_str}"
+                label = f"\U0001f4c2 {escape(name)}{session_str}"
                 if child_dirs:
                     node = parent.add(label, data=("project", hint, encoded), expand=False)
                     self._render_nodes(node, child_dirs, new_path)
@@ -259,14 +262,14 @@ class MigratePane(Container):
             self._source_hint = hint
             self._source_encoded = encoded
             self._selected_sessions.clear()
-            self.query_one("#source-selected", Static).update(f"[bold cyan]{hint}[/]")
+            self.query_one("#source-selected", Static).update(f"[bold cyan]{escape(hint)}[/]")
             self.run_worker(lambda e=encoded, h=hint: self._load_sessions(e, h), thread=True, group="session-load", exclusive=True)
 
     def on_directory_tree_directory_selected(self, event: DirectoryTree.DirectorySelected) -> None:
         target_path = str(event.path)
         self._target_hint = target_path
         self._target_encoded = encode_path(target_path)
-        self.query_one("#target-selected", Static).update(f"[bold green]{target_path}[/]")
+        self.query_one("#target-selected", Static).update(f"[bold green]{escape(target_path)}[/]")
 
     def _load_sessions(self, encoded: str, hint: str) -> None:
         """Load sessions for the selected source project."""
@@ -281,7 +284,7 @@ class MigratePane(Container):
             try:
                 stat = jsonl.stat()
                 first_prompt = ""
-                with open(jsonl) as f:
+                with open(jsonl, encoding="utf-8") as f:
                     for line in f:
                         try:
                             msg = json.loads(line)
@@ -317,11 +320,11 @@ class MigratePane(Container):
 
         header = self.query_one("#session-header", Static)
         if total == 0:
-            header.update(f"[bold]Source:[/] {hint}  [dim](no sessions)[/]")
+            header.update(f"[bold]Source:[/] {escape(hint)}  [dim](no sessions)[/]")
             return
 
         header.update(
-            f"[bold]Source:[/] {hint}  ({total} sessions)  "
+            f"[bold]Source:[/] {escape(hint)}  ({total} sessions)  "
             f"[dim]Space: toggle, Enter/DblClick: preview[/]"
         )
 
@@ -372,17 +375,29 @@ class MigratePane(Container):
             body.update(f"[dim]Session {session_id[:12]}... - no messages[/]")
             return
 
-        lines = [f"[bold]Session:[/] {session_id[:16]}...\n"]
-        for m in messages[:15]:
-            content = m.get("content", "")
-            if len(content) > 120:
-                content = content[:120] + "..."
-            content = escape(content)
-            if m.get("type") == "user":
-                lines.append(f"[bold cyan]User:[/] {content}")
-            else:
-                lines.append(f"[bold green]Assistant:[/] {content}")
-        body.update("\n".join(lines))
+        try:
+            lines = [f"[bold]Session:[/] {session_id[:16]}...\n"]
+            for m in messages[:15]:
+                content = escape(m.get("content", ""))
+                if len(content) > 120:
+                    content = content[:120] + "..."
+                if m.get("type") == "user":
+                    lines.append(f"[bold cyan]User:[/] {content}")
+                else:
+                    lines.append(f"[bold green]Assistant:[/] {content}")
+            rendered = Text.from_markup("\n".join(lines))
+            body.update(rendered)
+        except MarkupError:
+            fallback = Text()
+            fallback.append(f"Session: {session_id[:16]}...\n\n", style="bold")
+            for m in messages[:15]:
+                c = m.get("content", "")[:200]
+                prefix = "User: " if m.get("type") == "user" else "Assistant: "
+                style = "bold cyan" if m.get("type") == "user" else "bold green"
+                fallback.append(prefix, style=style)
+                fallback.append(c)
+                fallback.append("\n")
+            body.update(fallback)
 
     def _update_header_count(self) -> None:
         """Update header to show selection count."""
@@ -395,7 +410,7 @@ class MigratePane(Container):
             note = "[bold red]none selected[/]"
         else:
             note = f"[bold cyan]{sel}[/] of {total} selected"
-        header.update(f"[bold]Source:[/] {self._source_hint}  ({total} sessions)  {note}")
+        header.update(f"[bold]Source:[/] {escape(self._source_hint)}  ({total} sessions)  {note}")
 
     def _start_migrate(self) -> None:
         if not self._source_encoded:
@@ -469,6 +484,6 @@ class MigratePane(Container):
             self.app.notify(t("mig.complete"))
             self.refresh_data()
         else:
-            result_widget.update(f"[red]{t('mig.failed')}:[/] {result.message}")
+            result_widget.update(f"[red]{t('mig.failed')}:[/] {escape(result.message)}")
             self.app.notify(t("mig.failed"), severity="error")
         result_widget.display = True

@@ -45,7 +45,7 @@ def _log_trash(path: Path, category: str) -> None:
         "category": category,
     }
     with _log_lock:
-        with open(_TRASH_LOG, "a") as f:
+        with open(_TRASH_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
 
 

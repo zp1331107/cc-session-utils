@@ -96,7 +96,7 @@ def load_claude_json() -> dict:
     if not CLAUDE_JSON.exists():
         return {}
     try:
-        return json.loads(CLAUDE_JSON.read_text())
+        return json.loads(CLAUDE_JSON.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
 
@@ -138,13 +138,17 @@ def _resolve_project_dir(project_ref: str | None) -> Path | None:
     """Resolve a project path or already-encoded directory name to a projects dir."""
     if not project_ref:
         return None
-    direct = PROJECTS_DIR / project_ref
-    if direct.exists():
-        return direct
+    # Always try encoded form first — on Windows, paths with drive letters
+    # (e.g. C:\Users\PC) are treated as absolute by pathlib, so PROJECTS_DIR / path
+    # would incorrectly resolve to the original path rather than the projects subdir.
     encoded = encode_path(project_ref)
     candidate = PROJECTS_DIR / encoded
     if candidate.exists():
         return candidate
+    direct = PROJECTS_DIR / project_ref
+    # Only accept direct if it's actually a child of PROJECTS_DIR
+    if direct.exists() and PROJECTS_DIR in direct.parents:
+        return direct
     return None
 
 
@@ -249,7 +253,7 @@ def _get_sessions_via_jsonl(project_dir: str | None) -> list[SessionDetail]:
                 first_prompt = ""
                 session_id = jsonl.stem
                 # Read first user message for summary
-                with open(jsonl) as f:
+                with open(jsonl, encoding="utf-8") as f:
                     for line in f:
                         try:
                             msg = json.loads(line)
@@ -329,14 +333,14 @@ def _get_messages_via_jsonl(session_id: str, project_dir: str | None, limit: int
 
     messages = []
     try:
-        with open(jsonl_path) as f:
+        with open(jsonl_path, encoding="utf-8") as f:
             for line in f:
                 try:
                     msg = json.loads(line)
                     msg_type = msg.get("type")
-                    if msg_type in ("user", "assistant"):
+                    if msg_type in ("user", "assistant") and not msg.get("isMeta"):
                         content = _extract_text_content(msg.get("message", {}))
-                        if content:
+                        if content and not (isinstance(content, str) and content.startswith("<")):
                             messages.append({"type": msg_type, "content": content})
                 except json.JSONDecodeError:
                     continue
@@ -590,7 +594,7 @@ def get_period_usage(period: str = "daily") -> list[dict]:
             continue
         for jsonl in d.rglob("*.jsonl"):
             try:
-                with open(jsonl) as f:
+                with open(jsonl, encoding="utf-8") as f:
                     for line in f:
                         try:
                             msg = json.loads(line)
@@ -693,7 +697,7 @@ def get_usage_data() -> dict:
     history_path = CLAUDE_DIR / "history.jsonl"
     if history_path.exists():
         try:
-            with open(history_path) as f:
+            with open(history_path, encoding="utf-8") as f:
                 for line in f:
                     try:
                         d = json.loads(line)
@@ -730,7 +734,7 @@ def get_project_sessions(project_path: str) -> list[SessionDetail]:
             stat = jsonl.stat()
             first_prompt = ""
             session_id = jsonl.stem
-            with open(jsonl) as f:
+            with open(jsonl, encoding="utf-8") as f:
                 for line in f:
                     try:
                         msg = json.loads(line)
@@ -778,7 +782,7 @@ def remove_project_from_json(project_path: str) -> bool:
         tmp = None
         try:
             fd, tmp = tempfile.mkstemp(dir=str(CLAUDE_JSON.parent), suffix=".tmp")
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
             os.replace(tmp, str(CLAUDE_JSON))
             return True

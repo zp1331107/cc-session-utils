@@ -5,7 +5,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
 
 
 class InputDialog(ModalScreen[str | None]):
@@ -62,6 +62,7 @@ class InputDialog(ModalScreen[str | None]):
             )
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         self.query_one("#input-field", Input).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:

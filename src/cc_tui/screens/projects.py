@@ -10,6 +10,8 @@ from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.widgets import Input, Static, Tree
 
 from rich.markup import escape
+from rich.errors import MarkupError
+from rich.text import Text
 
 from cc_tui.models import PROJECTS_DIR, ProjectInfo, encode_path
 from cc_tui.screens.confirm import ConfirmScreen
@@ -22,13 +24,14 @@ from cc_tui.services.claude_data import (
     load_claude_json,
     remove_project_from_json,
 )
-from cc_tui.i18n import t
+from cc_tui.i18n import t, translate_bindings
 from cc_tui.services.cleaner import trash_sessions, trash_single_session_file
 from cc_tui.widgets.action_bar import ActionBar
 
 
 class ProjectsPane(Container):
     BINDINGS = [
+        ("o", "open_project", "Open Project"),
         ("d", "trash_session", "Trash Session"),
         ("D", "trash_orphaned", "Trash Orphaned"),
         ("x", "remove_config", "Remove Config"),
@@ -112,6 +115,7 @@ class ProjectsPane(Container):
         self._sort_mode = "path"
 
     def on_mount(self) -> None:
+        translate_bindings(self.BINDINGS)
         tree = self.query_one("#project-tree", Tree)
         tree.show_root = False
         self.refresh_data()
@@ -311,8 +315,11 @@ class ProjectsPane(Container):
             ts = s.last_modified / 1000 if s.last_modified > 1e12 else s.last_modified
             dt = datetime.fromtimestamp(ts).strftime("%m/%d %H:%M") if ts > 0 else "?"
             size_kb = s.file_size / 1024
-            summary = s.summary.replace("\n", " ")[:50] if s.summary else s.session_id[:12]
-            label = f"[dim]{dt}[/]  [cyan]{summary}[/]  [dim]({size_kb:.0f}KB)[/]"
+            summary = escape(s.summary.replace("\n", " ")[:50]) if s.summary else s.session_id[:12]
+            try:
+                label = f"[dim]{dt}[/]  [cyan]{summary}[/]  [dim]({size_kb:.0f}KB)[/]"
+            except MarkupError:
+                label = f"{dt}  {summary}  ({size_kb:.0f}KB)"
             node.add_leaf(label, data=("session", s.session_id, s.project_dir))
 
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
@@ -347,14 +354,53 @@ class ProjectsPane(Container):
             )
             self.run_worker(lambda: self._load_messages(session_id, project_dir), thread=True)
 
+    def _launch_claude_in_project(self, path: str) -> None:
+        """Open a new terminal with Claude Code, resuming the latest session."""
+        import os
+        import subprocess
+        project_path = path
+        if not os.path.exists(project_path):
+            self.app.notify(f"[red]Path not found:[/] {project_path}", severity="error")
+            return
+        # Find latest session to resume
+        resume_arg = ""
+        try:
+            sessions = get_project_sessions(path)
+            if sessions:
+                resume_arg = f" --resume {sessions[0].session_id}"
+        except Exception:
+            pass
+        try:
+            if os.name == "nt":
+                ps_cmd = f"Set-Location '{project_path}'; claude{resume_arg}; if ($LASTEXITCODE -ne 0) {{ Read-Host 'Press Enter to close' }}"
+                subprocess.Popen(
+                    f'start "Claude - {os.path.basename(project_path)}" powershell -NoExit -Command "{ps_cmd}"',
+                    shell=True,
+                )
+            else:
+                cmd = ["claude"]
+                if resume_arg:
+                    cmd.extend(["--resume", sessions[0].session_id])
+                subprocess.Popen(
+                    cmd,
+                    cwd=project_path,
+                    start_new_session=True,
+                )
+            self.app.notify(f"[green]Opening Claude in:[/] {project_path}")
+        except OSError as e:
+            self.app.notify(f"[red]Failed to launch:[/] {e}", severity="error")
+
     def _show_project_detail(self, p: ProjectInfo, session_count: int = 0) -> None:
         header = self.query_one("#project-detail-header", Static)
         body = self.query_one("#project-detail-body", Static)
         status = t("proj.status_found") if p.exists else t("proj.status_missing")
-        header.update(f"[bold]{PurePath(p.path).name}[/]")
+        try:
+            header.update(f"[bold]{escape(PurePath(p.path).name)}[/]")
+        except MarkupError:
+            header.update(PurePath(p.path).name)
 
         detail = (
-            f"[bold]Path:[/] {p.path}\n"
+            f"[bold]Path:[/] {escape(p.path)}\n"
             f"[bold]Status:[/] {status}\n"
             f"[bold]Sessions:[/] {session_count}\n"
         )
@@ -384,11 +430,16 @@ class ProjectsPane(Container):
                     short = model.replace("claude-", "").split("-2025")[0].split("-2026")[0]
                     detail += f"  Model: {short} (${usage.get('costUSD', 0):.2f})\n"
 
+        detail += "\n[dim]按 o 键 → 接续此项目最近一次对话[/]"
         if session_count > 0:
             detail += f"\n{t('proj.sessions_hint')}"
         else:
             detail += f"\n{t('proj.no_sessions_hint')}"
-        body.update(detail)
+        try:
+            rendered = Text.from_markup(detail)
+            body.update(rendered)
+        except MarkupError:
+            body.update(Text(detail))
 
     def _load_messages(self, session_id: str, project_dir: str | None) -> None:
         messages = get_session_messages(session_id, project_dir=project_dir, limit=50)
@@ -397,22 +448,49 @@ class ProjectsPane(Container):
     def _show_messages(self, session_id: str, messages: list[dict]) -> None:
         header = self.query_one("#project-detail-header", Static)
         body = self.query_one("#project-detail-body", Static)
-        header.update(f"[bold]Session:[/] {session_id[:16]}...")
+        try:
+            header.update(f"[bold]Session:[/] {session_id}")
+        except MarkupError:
+            header.update(f"Session: {session_id}")
 
         if not messages:
             body.update(t("proj.no_messages"))
             return
 
-        lines = []
-        for m in messages:
-            content = m["content"]
-            if m["type"] == "user":
-                lines.append(f"[bold green]User:[/]\n{escape(content)}\n")
-            else:
-                if len(content) > 500:
-                    content = content[:500] + "..."
-                lines.append(f"[bold cyan]Assistant:[/]\n{escape(content)}\n")
-        body.update("\n".join(lines))
+        try:
+            lines = []
+            for m in messages:
+                content = escape(m["content"])
+                if m["type"] == "user":
+                    lines.append(f"[bold green]User:[/]\n{content}\n")
+                else:
+                    if len(content) > 500:
+                        content = content[:500] + "..."
+                    lines.append(f"[bold cyan]Assistant:[/]\n{content}\n")
+            # Pre-render to Text object inside try so MarkupError is caught
+            rendered = Text.from_markup("\n".join(lines))
+            body.update(rendered)
+        except MarkupError:
+            # Fallback: plain text via Rich Text object (bypasses markup parsing)
+            fallback = Text()
+            fallback.append("Session: ", style="bold")
+            fallback.append(f"{session_id}\n\n")
+            for m in messages:
+                c = m["content"][:300]
+                prefix = "User:\n" if m["type"] == "user" else "Assistant:\n"
+                style = "bold green" if m["type"] == "user" else "bold cyan"
+                fallback.append(prefix, style=style)
+                fallback.append(c)
+                fallback.append("\n\n")
+            body.update(fallback)
+
+    def action_open_project(self) -> None:
+        """Open selected project in Claude Code (Enter key)."""
+        path = getattr(self, "_selected_project_path", None)
+        if path:
+            self._launch_claude_in_project(path)
+        else:
+            self.app.notify("[yellow]请先选择一个项目[/]", timeout=2)
 
     def action_trash_session(self) -> None:
         self._handle_action("trash-session")
